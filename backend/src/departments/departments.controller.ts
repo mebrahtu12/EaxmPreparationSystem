@@ -1,7 +1,11 @@
 import {
   Controller,
   Post,
+  Get,
   Body,
+  Delete,
+  Param,
+  ParseUUIDPipe,
   UploadedFile,
   UseInterceptors,
   ParseFilePipe,
@@ -24,7 +28,7 @@ export class DepartmentsController {
     FileInterceptor('image', {
       storage: memoryStorage(),
       limits: {
-        fileSize: 5 * 1024 * 1024,
+        fileSize: 3 * 1024 * 1024,
       },
     }),
   )
@@ -35,7 +39,7 @@ export class DepartmentsController {
         fileIsRequired: false,
         validators: [
           new MaxFileSizeValidator({
-            maxSize: 5 * 1024 * 1024,
+            maxSize: 3 * 1024 * 1024,
           }),
           new FileTypeValidator({
             fileType: /^image\/(jpeg|png|webp)$/,
@@ -46,5 +50,19 @@ export class DepartmentsController {
     image?: Express.Multer.File,
   ) {
     return this.departmentsService.create(dto, image);
+  }
+
+  @Get()
+  async findAll() {
+    return this.departmentsService.findAll();
+  }
+  @Get(':id')
+  async findOne(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.departmentsService.findOne(id);
+  }
+
+  @Delete(':id')
+  async remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.departmentsService.remove(id);
   }
 }
