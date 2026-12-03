@@ -11,39 +11,68 @@ import departmentico from "../assets/icons/department.svg";
 import questionico from "../assets/icons/question.svg";
 import plus from "../assets/icons/pus-icon.svg";
 import { getPrograms, createProgram } from "../services/programService";
-
+import { getCourses, createCourse } from "../services/courseService";
+import { getAcademicYears } from "../services/academicYearService";
 import {
   getDepartments,
   createDepartment,
   deleteDepartment,
 } from "../services/departmentService";
+import {
+  getMaterials,
+  createMaterial,
+  updateMaterial,
+  deleteMaterial,
+} from "../services/materialsService";
+import { getTopicsByCourse } from "../services/topicService";
+import { getAllQuestions } from "../services/questionService";
+import QuestionsSection from "../components/QuestionsSection";
 
 function AdminDashboard() {
-  // General dashboard state
+  // GENERAL DASHBOARD STATE
+  // -------------------------------------------------
   const [darkMode, setDarkMode] = useState(false);
   const [activeSection, setActiveSection] = useState("Overview");
   const [notice, setNotice] = useState("");
 
-  // Backend data
+  // DATABASE DATA
+  // -------------------------------------------------
   const [departments, setDepartments] = useState([]);
   const [programs, setPrograms] = useState([]);
+  const [academicYears, setAcademicYears] = useState([]);
 
-  // Loading states
+  // LOADING AND ERROR STATES
+  // --------------------------------------------------
   const [loading, setLoading] = useState(true);
   const [savingDepartment, setSavingDepartment] = useState(false);
   const [savingProgram, setSavingProgram] = useState(false);
   const [error, setError] = useState("");
-  // search departments
+  const [savingCourse, setSavingCourse] = useState(false);
+  const [courseSearch, setCourseSearch] = useState("");
+  const [courses, setCourses] = useState([]);
+
+  // SEARCH
+  // --------------------------------------------------
   const [departmentSearch, setDepartmentSearch] = useState("");
   const filteredDepartments = departments.filter((department) =>
     department.name.toLowerCase().includes(departmentSearch.toLowerCase()),
   );
+  const filteredCourses = courses.filter((item) => {
+    const search = courseSearch.toLowerCase();
+
+    return (
+      item.course?.title?.toLowerCase().includes(search) ||
+      item.course?.code?.toLowerCase().includes(search) ||
+      item.program?.name?.toLowerCase().includes(search)
+    );
+  });
 
   const [selectedDepartment, setSelectedDepartment] = useState(null);
   const [isDeletingDepartment, setIsDeletingDepartment] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
-  // Department form
+  // DEPARTMENT FORM
+  // --------------------------------------------------
   const [departmentForm, setDepartmentForm] = useState({
     name: "",
     status: "ACTIVE",
@@ -51,37 +80,115 @@ function AdminDashboard() {
   const [departmentImage, setDepartmentImage] = useState(null);
   const [imageInputKey, setImageInputKey] = useState(0);
 
-  // Program form
+  // PROGRAM FORM
+  // ------------------------------ ------------------
+
   const [programName, setProgramName] = useState("");
   const [selectedDepartmentId, setSelectedDepartmentId] = useState("");
+  // COURSE FORM
+  // --------------------------------------------------
 
-  // These sections are not connected to backend APIs yet.
-  // Do not add demo records here.
-  const courses = [];
-  const resources = [];
-  const questions = [];
+  const [courseForm, setCourseForm] = useState({
+    title: "",
+    code: "",
+    departmentId: "",
+    programId: "",
+    academicYearId: "",
+    semester: "FIRST",
+  });
 
+  // COURSE INPUT
+  // --------------------------------------------------
+  function handleCourseChange(event) {
+    const { name, value } = event.target;
+
+    setCourseForm((previous) => {
+      const updated = {
+        ...previous,
+        [name]: value,
+      };
+
+      // Changing department resets the selected program.
+      if (name === "departmentId") {
+        updated.programId = "";
+      }
+
+      return updated;
+    });
+  }
+  const coursePrograms = programs.filter(
+    (program) => program.departmentId === courseForm.departmentId,
+  );
+
+  // Materials and questions
+  const [materials, setMaterials] = useState([]);
+  const [topics, setTopics] = useState([]);
+
+  const [loadingMaterials, setLoadingMaterials] = useState(false);
+  const [savingMaterial, setSavingMaterial] = useState(false);
+  const [materialsError, setMaterialsError] = useState("");
+  const [materialsMessage, setMaterialsMessage] = useState("");
+  const [questions, setQuestions] = useState([]);
+
+  const [materialForm, setMaterialForm] = useState({
+    departmentId: "",
+    programId: "",
+    courseId: "",
+    topicId: "",
+    title: "",
+    file: null,
+  });
+
+  const [editingMaterialId, setEditingMaterialId] = useState(null);
+
+  const [editMaterialForm, setEditMaterialForm] = useState({
+    title: "",
+    topicId: "",
+  });
+
+  const [editTopics, setEditTopics] = useState([]);
+  const [updatingMaterial, setUpdatingMaterial] = useState(false);
+  const [deletingMaterialId, setDeletingMaterialId] = useState(null);
+
+  // SIDE BAR
+  // --------------------------------------------------
   const sections = [
     { name: "Overview", icon: homeico },
     { name: "Departments", icon: departmentico },
     { name: "Courses", icon: bookico },
     { name: "Materials & Notes", icon: fileico },
-    { name: "Questions", icon: questionico },
+    { id: "questions", name: "Questions", icon: questionico },
   ];
 
-  // Load departments and programs from the backend.
+  // NOTIFICATION
+  // --------------------------------------------------
   const loadAcademicData = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
 
-      const [departmentResult, programResult] = await Promise.all([
+      const [
+        departmentResult,
+        programResult,
+        courseResult,
+        materialResult,
+        questionResult,
+        academicYearResult,
+      ] = await Promise.all([
         getDepartments(),
         getPrograms(),
+        getCourses(),
+        getMaterials(),
+        getAllQuestions(),
+        getAcademicYears(),
       ]);
 
       setDepartments(departmentResult.departments || []);
       setPrograms(programResult.programs || []);
+      setCourses(courseResult.courses || []);
+      setMaterials(materialResult.materials || []);
+      setQuestions(questionResult.questions || []);
+      setAcademicYears(academicYearResult.academicYears || []);
     } catch (err) {
       setError(err.message || "Could not load academic data.");
     } finally {
@@ -101,59 +208,43 @@ function AdminDashboard() {
     setDeleteError("");
   };
 
-  const handleConfirmDelete = async () => {
+  const handleConfirmDelete = async (departmentId) => {
     if (!selectedDepartment || isDeletingDepartment) return;
 
     try {
       setIsDeletingDepartment(true);
       setDeleteError("");
 
-      await deleteDepartment(selectedDepartment.id);
+      await deleteDepartment(departmentId);
 
       // Remove the department from the displayed list.
       setDepartments((previous) =>
-        previous.filter(
-          (department) => department.id !== selectedDepartment.id,
-        ),
+        previous.filter((department) => department.id !== departmentId),
       );
 
-      // Remove its programs from the displayed list too.
+      // Remove its programs from the displayed list.
       setPrograms((previous) =>
-        previous.filter(
-          (program) => program.departmentId !== selectedDepartment.id,
-        ),
+        previous.filter((program) => program.departmentId !== departmentId),
       );
 
       setSelectedDepartment(null);
-    } catch (err) {
-      setDeleteError(err.message || "Unable to delete this department.");
+
+      showNotice("Department deleted successfully.");
+    } catch (error) {
+      setDeleteError(error.message || "Unable to delete this department.");
+      showNotice(error.message || "Unable to delete this department.");
     } finally {
       setIsDeletingDepartment(false);
     }
   };
 
   useEffect(() => {
-    async function loadAcademicData() {
-      try {
-        setLoading(true);
-        setError("");
+    const timer = setTimeout(() => {
+      loadAcademicData();
+    }, 0);
 
-        const [departmentResult, programResult] = await Promise.all([
-          getDepartments(),
-          getPrograms(),
-        ]);
-
-        setDepartments(departmentResult.departments || []);
-        setPrograms(programResult.programs || []);
-      } catch (err) {
-        setError(err.message || "Failed to load academic data.");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadAcademicData();
-  }, []);
+    return () => clearTimeout(timer);
+  }, [loadAcademicData]);
   // Get the programs belonging to one department.
   const departmentPrograms = (departmentId) =>
     programs.filter((program) => program.departmentId === departmentId);
@@ -190,6 +281,7 @@ function AdminDashboard() {
 
       data.append("name", departmentForm.name.trim());
       data.append("status", departmentForm.status);
+      data.append("stream", departmentForm.stream);
 
       if (departmentImage) {
         data.append("image", departmentImage);
@@ -200,6 +292,7 @@ function AdminDashboard() {
       setDepartmentForm({
         name: "",
         status: "ACTIVE",
+        stream: "NATURAL",
       });
 
       setDepartmentImage(null);
@@ -250,6 +343,310 @@ function AdminDashboard() {
     }
   }
 
+  // CREATE COURSE
+  // --------------------------------------------------
+
+  async function handleCreateCourse(event) {
+    event.preventDefault();
+
+    if (
+      !courseForm.title.trim() ||
+      !courseForm.code.trim() ||
+      !courseForm.departmentId ||
+      !courseForm.programId ||
+      !courseForm.academicYearId
+    ) {
+      showNotice("Please complete all course fields.");
+      return;
+    }
+
+    try {
+      setSavingCourse(true);
+
+      await createCourse({
+        title: courseForm.title.trim(),
+        code: courseForm.code.trim().toUpperCase(),
+        programId: courseForm.programId,
+        academicYearId: courseForm.academicYearId,
+        semester: courseForm.semester,
+      });
+
+      setCourseForm({
+        title: "",
+        code: "",
+        departmentId: "",
+        programId: "",
+        academicYearId: "",
+        semester: "FIRST",
+      });
+
+      await loadAcademicData();
+
+      showNotice("Course created successfully.");
+    } catch (err) {
+      showNotice(err.message || "Failed to create course.");
+    } finally {
+      setSavingCourse(false);
+    }
+  }
+
+  const loadMaterials = useCallback(async () => {
+    try {
+      setLoadingMaterials(true);
+      setMaterialsError("");
+
+      const result = await getMaterials();
+
+      setMaterials(result.materials || []);
+    } catch (error) {
+      setMaterialsError(error.message);
+    } finally {
+      setLoadingMaterials(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSection !== "materials") return;
+
+    const timer = setTimeout(() => {
+      loadMaterials();
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [activeSection, loadMaterials]);
+
+  async function handleMaterialChange(event) {
+    const { name, value, files } = event.target;
+
+    // Handle file selection
+    if (name === "file") {
+      const file = files?.[0];
+
+      if (!file) return;
+
+      const allowedTypes = {
+        ".pdf": "application/pdf",
+        ".ppt": "application/vnd.ms-powerpoint",
+        ".pptx":
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      };
+
+      const extension = file.name
+        .substring(file.name.lastIndexOf("."))
+        .toLowerCase();
+
+      if (!allowedTypes[extension] || file.type !== allowedTypes[extension]) {
+        showNotice("Only PDF, PPT, and PPTX files are allowed.");
+        event.target.value = "";
+        return;
+      }
+
+      if (file.size > 20 * 1024 * 1024) {
+        showNotice("File size must not exceed 20 MB.");
+        event.target.value = "";
+        return;
+      }
+
+      setMaterialsError("");
+
+      setMaterialForm((previous) => ({
+        ...previous,
+        file,
+      }));
+
+      return;
+    }
+
+    // Handle other form fields
+    setMaterialsError("");
+
+    setMaterialForm((previous) => ({
+      ...previous,
+      [name]: value,
+    }));
+
+    if (name === "departmentId") {
+      setMaterialForm((previous) => ({
+        ...previous,
+        programId: "",
+        courseId: "",
+        topicId: "",
+      }));
+
+      setTopics([]);
+    }
+
+    if (name === "programId") {
+      setMaterialForm((previous) => ({
+        ...previous,
+        courseId: "",
+        topicId: "",
+      }));
+
+      setTopics([]);
+    }
+
+    if (name === "courseId") {
+      setMaterialForm((previous) => ({
+        ...previous,
+        topicId: "",
+      }));
+
+      setTopics([]);
+
+      if (value) {
+        try {
+          const result = await getTopicsByCourse(value);
+          setTopics(result.topics || []);
+        } catch (error) {
+          setMaterialsError(error.message);
+        }
+      }
+    }
+  }
+
+  async function handleCreateMaterial(event) {
+    event.preventDefault();
+
+    if (
+      !materialForm.departmentId ||
+      !materialForm.programId ||
+      !materialForm.courseId ||
+      !materialForm.title.trim() ||
+      !materialForm.file
+    ) {
+      setMaterialsError("Please complete all required fields.");
+      return;
+    }
+
+    try {
+      setSavingMaterial(true);
+      setMaterialsError("");
+      setMaterialsMessage("");
+
+      await createMaterial({
+        courseId: materialForm.courseId,
+        topicId: materialForm.topicId || null,
+        title: materialForm.title.trim(),
+        file: materialForm.file,
+      });
+
+      setMaterialForm({
+        departmentId: "",
+        programId: "",
+        courseId: "",
+        topicId: "",
+        title: "",
+        file: null,
+      });
+
+      setTopics([]);
+
+      const fileInput = document.getElementById("material-file");
+
+      if (fileInput) {
+        fileInput.value = "";
+      }
+
+      setMaterialsMessage("Material uploaded successfully.");
+
+      await loadMaterials();
+    } catch (error) {
+      setMaterialsError(error.message);
+    } finally {
+      setSavingMaterial(false);
+    }
+  }
+
+  async function handleEditMaterial(material) {
+    setEditingMaterialId(material.id);
+
+    setEditMaterialForm({
+      title: material.title,
+      topicId: material.topicId || "",
+    });
+
+    try {
+      const result = await getTopicsByCourse(material.courseId);
+      setEditTopics(result.topics || []);
+    } catch (error) {
+      setMaterialsError(error.message);
+      setEditTopics([]);
+    }
+  }
+
+  async function handleUpdateMaterial(event) {
+    event.preventDefault();
+
+    if (!editMaterialForm.title.trim()) {
+      setMaterialsError("Material title is required.");
+      return;
+    }
+
+    try {
+      setUpdatingMaterial(true);
+      setMaterialsError("");
+
+      await updateMaterial(editingMaterialId, {
+        title: editMaterialForm.title.trim(),
+        topicId: editMaterialForm.topicId || null,
+      });
+
+      setEditingMaterialId(null);
+      setEditTopics([]);
+
+      setMaterialsMessage("Material updated successfully.");
+
+      await loadMaterials();
+    } catch (error) {
+      setMaterialsError(error.message);
+    } finally {
+      setUpdatingMaterial(false);
+    }
+  }
+
+  async function handleDeleteMaterial(id) {
+    const confirmed = window.confirm(
+      "Are you sure you want to delete this material?",
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setDeletingMaterialId(id);
+      setMaterialsError("");
+
+      await deleteMaterial(id);
+
+      setMaterialsMessage("Material deleted successfully.");
+
+      await loadMaterials();
+    } catch (error) {
+      setMaterialsError(error.message);
+    } finally {
+      setDeletingMaterialId(null);
+    }
+  }
+
+  // Programs belonging to the selected department
+  const materialPrograms = programs.filter(
+    (program) => program.departmentId === materialForm.departmentId,
+  );
+
+  // Courses belonging to the selected program
+  const materialCourses = courses
+    .filter(
+      (item) =>
+        item.program?.id === materialForm.programId ||
+        item.programId === materialForm.programId,
+    )
+    .filter(
+      (item, index, array) =>
+        array.findIndex(
+          (candidate) => candidate.course?.id === item.course?.id,
+        ) === index,
+    );
+
   return (
     <div className={`admin-layout ${darkMode ? "dark-mode" : "light-mode"}`}>
       {/* Sidebar */}
@@ -278,7 +675,7 @@ function AdminDashboard() {
               onClick={() => setActiveSection(section.name)}
             >
               <span className="admin-nav-icon">
-                <img src={section.icon} alt="" />
+                <img src={section.icon} alt="icon of side bar" />
               </span>
 
               {section.name}
@@ -325,7 +722,7 @@ function AdminDashboard() {
                 <img
                   className="darkmode"
                   src={darkMode ? sunico : moonico}
-                  alt=""
+                  alt="dark mode toggle icons"
                 />
               </button>
             </div>
@@ -337,9 +734,7 @@ function AdminDashboard() {
             </div>
           </div>
         </header>
-
         {notice && <div className="admin-notice">{notice}</div>}
-
         {error && (
           <div className="admin-notice">
             {error}
@@ -348,7 +743,6 @@ function AdminDashboard() {
             </button>
           </div>
         )}
-
         {/* OVERVIEW */}
         {activeSection === "Overview" && (
           <>
@@ -381,7 +775,7 @@ function AdminDashboard() {
                 },
                 {
                   label: "Resources",
-                  count: resources.length,
+                  count: materials.length,
                   icon: fileico,
                 },
                 {
@@ -490,6 +884,20 @@ function AdminDashboard() {
                   </select>
                 </label>
 
+                <label htmlFor="department-status">
+                  Stream
+                  <select
+                    id="department-status"
+                    name="stream"
+                    value={departmentForm.status}
+                    onChange={handleDepartmentChange}
+                    required
+                  >
+                    <option value="NATURAL">NATURAL</option>
+                    <option value="SOCIAL">SOCIAL</option>
+                  </select>
+                </label>
+
                 <button
                   className="admin-primary-button"
                   type="submit"
@@ -518,11 +926,13 @@ function AdminDashboard() {
                     required
                   >
                     <option value="">Select Department</option>
-                    {departments.map((department) => (
-                      <option key={department.id} value={department.id}>
-                        {department.name}
-                      </option>
-                    ))}
+                    {[...departments]
+                      .sort((a, b) => a.name.localeCompare(b.name))
+                      .map((department) => (
+                        <option key={department.id} value={department.id}>
+                          {department.name}
+                        </option>
+                      ))}
                   </select>
                 </label>
 
@@ -641,13 +1051,144 @@ function AdminDashboard() {
                 })
               )}
             </section>
+          </>
+        )}
+        {/* COURSES */}
+        {activeSection === "Courses" && (
+          <section className="admin-panel">
+            {/* ADD COURSE */}
+            <section className="admin-panel">
+              <h2>Add a course</h2>
 
-            {/* Backend department and program list
+              <p className="admin-muted">
+                Assign a course to a program, academic year, and semester.
+              </p>
+
+              <form className="admin-form" onSubmit={handleCreateCourse}>
+                <label>
+                  Department
+                  <select
+                    name="departmentId"
+                    value={courseForm.departmentId}
+                    onChange={handleCourseChange}
+                    required
+                  >
+                    <option value="">Select department</option>
+                    {[...departments]
+                      .sort((a, b) => a.name.localeCompare(b.name))
+                      .map((department) => (
+                        <option key={department.id} value={department.id}>
+                          {department.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+
+                <label>
+                  Program
+                  <select
+                    name="programId"
+                    value={courseForm.programId}
+                    onChange={handleCourseChange}
+                    disabled={!courseForm.departmentId}
+                    required
+                  >
+                    <option value="">Select program</option>
+
+                    {[...coursePrograms]
+                      .sort((a, b) => a.name.localeCompare(b.name))
+                      .map((program) => (
+                        <option key={program.id} value={program.id}>
+                          {program.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+
+                <label>
+                  Course Title
+                  <input
+                    type="text"
+                    name="title"
+                    value={courseForm.title}
+                    onChange={handleCourseChange}
+                    placeholder="e.g. Introduction to Programming"
+                    required
+                  />
+                </label>
+
+                <label>
+                  Course Code
+                  <input
+                    type="text"
+                    name="code"
+                    value={courseForm.code}
+                    onChange={handleCourseChange}
+                    placeholder="e.g. SE101"
+                    required
+                  />
+                </label>
+
+                <label>
+                  Academic Year
+                  <select
+                    name="academicYearId"
+                    value={courseForm.academicYearId}
+                    onChange={handleCourseChange}
+                    required
+                  >
+                    <option value="">Select academic year</option>
+
+                    {academicYears.map((year) => (
+                      <option key={year.id} value={year.id}>
+                        {year.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  Semester
+                  <select
+                    name="semester"
+                    value={courseForm.semester}
+                    onChange={handleCourseChange}
+                    required
+                  >
+                    <option value="FIRST">First Semester</option>
+                    <option value="SECOND">Second Semester</option>
+                  </select>
+                </label>
+
+                <button
+                  className="admin-primary-button"
+                  type="submit"
+                  disabled={
+                    savingCourse ||
+                    departments.length === 0 ||
+                    academicYears.length === 0
+                  }
+                >
+                  {savingCourse ? "Saving course..." : "Add Course"}
+                </button>
+              </form>
+
+              {academicYears.length === 0 && !loading && (
+                <p className="admin-error">
+                  No academic years were found. Add academic years before
+                  creating courses.
+                </p>
+              )}
+            </section>
+
+            {/* COURSE RECORDS */}
             <section className="admin-panel">
               <div className="admin-panel-heading">
                 <div>
-                  <h2>Departments and programs</h2>
-                  <p>Records loaded from the database.</p>
+                  <h2>Course records</h2>
+                  <p>
+                    Courses and their academic assignments from the database.
+                  </p>
                 </div>
 
                 <button
@@ -660,107 +1201,372 @@ function AdminDashboard() {
                 </button>
               </div>
 
+              <div className="admin-search-container">
+                <input
+                  type="search"
+                  className="admin-search-input"
+                  placeholder="Search by course, code, or program..."
+                  value={courseSearch}
+                  onChange={(event) => setCourseSearch(event.target.value)}
+                />
+              </div>
+
               {loading ? (
-                <p className="admin-muted">Loading departments...</p>
-              ) : departments.length === 0 ? (
+                <p className="admin-muted">Loading courses...</p>
+              ) : filteredCourses.length === 0 ? (
                 <p className="admin-muted">
-                  No departments have been created yet.
+                  {courseSearch
+                    ? "No matching courses found."
+                    : "No courses have been created yet."}
                 </p>
               ) : (
-                departments.map((department) => {
-                  const departmentProgramList = departmentPrograms(
-                    department.id,
-                  );
+                <div className="admin-course-list">
+                  {filteredCourses.map((item) => (
+                    <article className="admin-list-card" key={item.id}>
+                      <div className="admin-course-heading">
+                        <div>
+                          <strong>{item.course?.title}</strong>
+                          <p>{item.course?.code}</p>
+                        </div>
 
-                  return (
-                    <article className="admin-list-card" key={department.id}>
-                      <div>
-                        <strong>{department.name}</strong>
+                        <span className="admin-course-semester">
+                          {item.semester === "FIRST"
+                            ? "First Semester"
+                            : "Second Semester"}
+                        </span>
+                      </div>
 
-                        <p>
-                          Status: {department.status || "Not provided"}
-                          {" · "}
-                          Programs: {departmentProgramList.length}
-                        </p>
+                      <div className="admin-course-details">
+                        <span>
+                          <strong>Department:</strong>{" "}
+                          {item.program?.department?.name || "—"}
+                        </span>
 
-                        {department.imageUrl && (
-                          <img
-                            src={department.imageUrl}
-                            alt={`${department.name} department`}
-                            style={{
-                              width: "90px",
-                              height: "65px",
-                              objectFit: "cover",
-                              borderRadius: "8px",
-                              marginTop: "8px",
-                            }}
-                          />
-                        )}
+                        <span>
+                          <strong>Program:</strong> {item.program?.name || "—"}
+                        </span>
 
-                        <p>
-                          {departmentProgramList.length > 0
-                            ? departmentProgramList
-                                .map((program) => program.name)
-                                .join(" · ")
-                            : "No programs added yet."}
-                        </p>
+                        <span>
+                          <strong>Academic Year:</strong>{" "}
+                          {item.academicYear?.name || "—"}
+                        </span>
                       </div>
                     </article>
-                  );
-                })
+                  ))}
+                </div>
               )}
-            </section> */}
-          </>
-        )}
-
-        {/* COURSES */}
-        {activeSection === "Courses" && (
-          <section className="admin-panel">
-            <h2>Courses</h2>
-
-            <p className="admin-muted">
-              Course management will be connected after the Course and
-              ProgramCourse backend endpoints are implemented.
-            </p>
-
-            <p className="admin-muted">
-              There are no course records being displayed from the database yet.
-            </p>
+            </section>
           </section>
         )}
 
-        {/* MATERIALS AND NOTES */}
+        {/* MATERIALS */}
         {activeSection === "Materials & Notes" && (
-          <section className="admin-panel">
-            <h2>Materials & Notes</h2>
+          <section className="materials-section">
+            {/* UPLOAD FORM */}
+            <div className="materials-card">
+              <h3>Upload New Material</h3>
 
-            <p className="admin-muted">
-              Material and note management will be connected after the backend
-              models and endpoints are implemented.
-            </p>
+              <form onSubmit={handleCreateMaterial}>
+                <div className="materials-form-grid">
+                  <div className="materials-field">
+                    <label>
+                      Department <span className="star_color">*</span>
+                    </label>
 
-            <p className="admin-muted">
-              There are no material records being displayed from the database
-              yet.
-            </p>
+                    <select
+                      name="departmentId"
+                      value={materialForm.departmentId}
+                      onChange={handleMaterialChange}
+                      required
+                    >
+                      <option value="">Select Department</option>
+
+                      {departments.map((department) => (
+                        <option key={department.id} value={department.id}>
+                          {department.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="materials-field">
+                    <label>
+                      Program <span className="star_color">*</span>
+                    </label>
+
+                    <select
+                      name="programId"
+                      value={materialForm.programId}
+                      onChange={handleMaterialChange}
+                      disabled={!materialForm.departmentId}
+                      required
+                    >
+                      <option value="">Select Program</option>
+
+                      {materialPrograms.map((program) => (
+                        <option key={program.id} value={program.id}>
+                          {program.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="materials-field">
+                    <label>
+                      Course <span className="star_color">*</span>
+                    </label>
+
+                    <select
+                      name="courseId"
+                      value={materialForm.courseId}
+                      onChange={handleMaterialChange}
+                      disabled={!materialForm.programId}
+                      required
+                    >
+                      <option value="">Select Course</option>
+
+                      {materialCourses.map((item) => (
+                        <option key={item.course.id} value={item.course.id}>
+                          {item.course.title} ({item.course.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="materials-field">
+                    <label>Topic (Optional)</label>
+
+                    <select
+                      name="topicId"
+                      value={materialForm.topicId}
+                      onChange={handleMaterialChange}
+                      disabled={!materialForm.courseId}
+                    >
+                      <option value="">General Course Material</option>
+
+                      {topics.map((topic) => (
+                        <option key={topic.id} value={topic.id}>
+                          {topic.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="materials-field materials-full-width">
+                    <label>
+                      Material Title <span className="star_color">*</span>
+                    </label>
+
+                    <input
+                      type="text"
+                      name="title"
+                      value={materialForm.title}
+                      onChange={handleMaterialChange}
+                      placeholder="Enter material title"
+                      maxLength={150}
+                      required
+                    />
+                  </div>
+
+                  <div className="materials-field materials-full-width">
+                    <label>
+                      PDF File <span className="star_color">*</span>
+                      (Maximum 20MB)
+                    </label>
+
+                    <input
+                      id="material-file"
+                      type="file"
+                      name="file"
+                      accept=".pdf,.ppt,.pptx,application/pdf,application/vnd.ms-powerpoint,
+                      application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                      onChange={handleMaterialChange}
+                      required
+                    />
+
+                    {materialForm.file && (
+                      <small>Selected file: {materialForm.file.name}</small>
+                    )}
+                  </div>
+                </div>
+
+                {materialsError && (
+                  <p className="materials-error">{materialsError}</p>
+                )}
+
+                {materialsMessage && (
+                  <p className="materials-success">{materialsMessage}</p>
+                )}
+
+                <button
+                  type="submit"
+                  className="materials-submit"
+                  disabled={savingMaterial}
+                >
+                  {savingMaterial ? "Uploading..." : "Upload Material"}
+                </button>
+              </form>
+            </div>
+
+            {/* MATERIALS TABLE */}
+            <div className="materials-card">
+              <div className="materials-table-heading">
+                <div className="materials-heading">
+                  <span className="materials-count">
+                    {materials.length} Materials Uploaded
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  className="admin-primary-button"
+                  onClick={loadMaterials}
+                  disabled={loadingMaterials}
+                >
+                  {loadingMaterials ? "Refreshing..." : "Refresh"}
+                </button>
+              </div>
+
+              {loadingMaterials ? (
+                <p>Loading materials...</p>
+              ) : materials.length === 0 ? (
+                <p>No materials have been uploaded yet.</p>
+              ) : (
+                <div className="materials-table-wrapper">
+                  <table className="materials-table">
+                    <thead>
+                      <tr>
+                        <th>Title</th>
+                        <th>Course</th>
+                        <th>Topic</th>
+                        <th>File</th>
+                        <th>Uploaded</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      {materials.map((material) => (
+                        <tr key={material.id}>
+                          <td>
+                            {editingMaterialId === material.id ? (
+                              <form
+                                onSubmit={handleUpdateMaterial}
+                                className="materials-edit-form"
+                              >
+                                <input
+                                  type="text"
+                                  value={editMaterialForm.title}
+                                  onChange={(event) =>
+                                    setEditMaterialForm((previous) => ({
+                                      ...previous,
+                                      title: event.target.value,
+                                    }))
+                                  }
+                                  maxLength={150}
+                                  required
+                                />
+
+                                <select
+                                  value={editMaterialForm.topicId}
+                                  onChange={(event) =>
+                                    setEditMaterialForm((previous) => ({
+                                      ...previous,
+                                      topicId: event.target.value,
+                                    }))
+                                  }
+                                >
+                                  <option value="">
+                                    General Course Material
+                                  </option>
+
+                                  {editTopics.map((topic) => (
+                                    <option key={topic.id} value={topic.id}>
+                                      {topic.title}
+                                    </option>
+                                  ))}
+                                </select>
+
+                                <button
+                                  type="submit"
+                                  disabled={updatingMaterial}
+                                >
+                                  {updatingMaterial ? "Saving..." : "Save"}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingMaterialId(null);
+                                    setEditTopics([]);
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              </form>
+                            ) : (
+                              material.title
+                            )}
+                          </td>
+
+                          <td>{material.course?.title || "—"}</td>
+
+                          <td>{material.topic?.title || "General"}</td>
+
+                          <td>
+                            <a
+                              href={material.fileUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              View PDF
+                            </a>
+                          </td>
+
+                          <td>
+                            {new Date(material.createdAt).toLocaleDateString()}
+                          </td>
+
+                          <td>
+                            {editingMaterialId !== material.id && (
+                              <div className="materials-actions">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditMaterial(material)}
+                                >
+                                  Edit
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDeleteMaterial(material.id)
+                                  }
+                                  disabled={deletingMaterialId === material.id}
+                                >
+                                  {deletingMaterialId === material.id
+                                    ? "Deleting..."
+                                    : "Delete"}
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </section>
         )}
-
-        {/* QUESTIONS */}
+        {/* Questions */}
         {activeSection === "Questions" && (
-          <section className="admin-panel">
-            <h2>Practice Questions</h2>
-
-            <p className="admin-muted">
-              Question management will be connected after the question backend
-              endpoints are implemented.
-            </p>
-
-            <p className="admin-muted">
-              There are no question records being displayed from the database
-              yet.
-            </p>
-          </section>
+          <QuestionsSection
+            departments={departments}
+            programs={programs}
+            courses={courses}
+          />
         )}
 
         {selectedDepartment && (

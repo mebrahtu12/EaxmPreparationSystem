@@ -3,6 +3,10 @@ import { API_BASE_URL } from "../config/api";
 
 export const getDepartments = () => apiRequest("/departments");
 
+export async function getDepartment(id) {
+  return apiRequest(`/departments/${id}`);
+}
+
 export const createDepartment = (formData) =>
   apiRequest("/departments", {
     method: "POST",

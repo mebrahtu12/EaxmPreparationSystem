@@ -3,7 +3,6 @@
 
 // Get a free hosted Postgres database in seconds: `npx create-db`
 
-
 generator client {
   provider = "prisma-client"
   output   = "../generated/prisma"
@@ -16,6 +15,11 @@ datasource db {
 enum Stream {
   SOCIAL
   NATURAL
+}
+
+enum NotificationType {
+  MATERIAL
+  QUESTION
 }
 
 enum Status {
@@ -34,19 +38,49 @@ enum QuestionType {
   SHORT_ANSWER
 }
 
+enum AiMessageRole {
+  USER
+  ASSISTANT
+}
+
+enum ExamType {
+  MIDTERM
+  FINAL
+}
+
 model User {
-  id                 Int                 @id @default(autoincrement())
-  username           String              @unique
-  email              String              @unique
+  id                 Int                  @id @default(autoincrement())
+  username           String               @unique
+  email              String               @unique
   password           String
   stream             Stream
-  createdAt          DateTime            @default(now())
+  createdAt          DateTime             @default(now())
   passwordResetToken PasswordResetToken[]
-
   materials          Material[]
   questionsCreated   Question[]
   practiceSessions   PracticeSession[]
   bookmarks          Bookmark[]
+
+  enrollments      CourseEnrollment[]
+  notifications    Notification[]
+  aiConversations  AiConversation[]
+  materialProgress MaterialProgress[]
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    Int
+  title     String
+  message   String
+  type      NotificationType
+  targetId  String
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@index([createdAt])
 }
 
 model PasswordResetToken {
@@ -55,18 +89,19 @@ model PasswordResetToken {
   userId    Int
   expiresAt DateTime
   createdAt DateTime @default(now())
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
 
 model Department {
-  id        String   @id @default(uuid())
-  name      String   @unique
+  id        String    @id @default(uuid())
+  name      String    @unique
   imageUrl  String?
   status    Status
-  createdAt DateTime @default(now())
-  programs Program[]
+  stream    Stream?
+  createdAt DateTime  @default(now())
+  programs  Program[]
 }
 
 model Program {
@@ -75,19 +110,20 @@ model Program {
   name         String
   createdAt    DateTime @default(now())
 
-  department Department       @relation(fields: [departmentId], references: [id], onDelete: Cascade)
-  courses    ProgramCourse[]
+  department  Department         @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  courses     ProgramCourse[]
+  enrollments CourseEnrollment[]
 
   @@unique([departmentId, name])
 }
 
 model AcademicYear {
-  id        String   @id @default(uuid())
-  name      String
-  order     Int
-  createdAt DateTime @default(now())
-
+  id             String             @id @default(uuid())
+  name           String
+  order          Int
+  createdAt      DateTime           @default(now())
   programCourses ProgramCourse[]
+  enrollments    CourseEnrollment[]
 
   @@unique([name])
   @@unique([order])
@@ -99,11 +135,12 @@ model Course {
   code      String   @unique
   createdAt DateTime @default(now())
 
-  programCourses ProgramCourse[]
-  topics         Topic[]
-  materials      Material[]
-  questions      Question[]
+  programCourses   ProgramCourse[]
+  topics           Topic[]
+  materials        Material[]
+  questions        Question[]
   practiceSessions PracticeSession[]
+  activityCourses  ActivityCourse[]
 }
 
 model ProgramCourse {
@@ -119,6 +156,7 @@ model ProgramCourse {
   academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
 
   @@unique([programId, courseId, academicYearId, semester])
+  @@index([programId, academicYearId, semester])
 }
 
 model Topic {
@@ -128,7 +166,7 @@ model Topic {
   order     Int
   createdAt DateTime @default(now())
 
-  course           Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  course           Course            @relation(fields: [courseId], references: [id], onDelete: Cascade)
   materials        Material[]
   questions        Question[]
   practiceSessions PracticeSession[]
@@ -146,10 +184,11 @@ model Material {
   storageKey       String
   createdAt        DateTime @default(now())
 
-  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  topic  Topic? @relation(fields: [topicId], references: [id], onDelete: SetNull)
-  uploadedBy User? @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
-  uploadedById Int?
+  course          Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  topic           Topic?             @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  uploadedBy      User?              @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  uploadedById    Int?
+  progressRecords MaterialProgress[]
 }
 
 model Question {
@@ -162,13 +201,13 @@ model Question {
   explanation  String?
   createdAt    DateTime     @default(now())
 
-  course          Course          @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  topic           Topic?          @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  course          Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  topic           Topic?           @relation(fields: [topicId], references: [id], onDelete: SetNull)
   options         QuestionOption[]
   answer          QuestionAnswer?
   practiceAnswers PracticeAnswer[]
   bookmarks       Bookmark[]
-  createdBy       User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdBy       User?            @relation(fields: [createdById], references: [id], onDelete: SetNull)
   createdById     Int?
 }
 
@@ -179,9 +218,10 @@ model QuestionOption {
   isCorrect  Boolean
   order      Int
   createdAt  DateTime @default(now())
-  
-  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  question        Question         @relation(fields: [questionId], references: [id], onDelete: Cascade)
   practiceAnswers PracticeAnswer[]
+
   @@unique([questionId, order])
 }
 
@@ -208,10 +248,10 @@ model PracticeSession {
   score          Float?
   createdAt      DateTime  @default(now())
 
-  student  User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  course   Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  topic    Topic?   @relation(fields: [topicId], references: [id], onDelete: SetNull)
-  answers  PracticeAnswer[]
+  student User             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course  Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  topic   Topic?           @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  answers PracticeAnswer[]
 }
 
 model PracticeAnswer {
@@ -239,4 +279,96 @@ model Bookmark {
   question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
   @@unique([studentId, questionId])
+}
+
+model CourseEnrollment {
+  id                   String       @id @default(uuid())
+  userId               Int
+  programId            String
+  academicYearId       String
+  semester             Semester
+  notificationsEnabled Boolean      @default(false)
+  enrolledAt           DateTime     @default(now())
+  user                 User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  program              Program      @relation(fields: [programId], references: [id], onDelete: Cascade)
+  academicYear         AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+
+  examSchedules   ExamSchedule[]
+  activityCourses ActivityCourse[]
+
+  @@unique([userId, programId, academicYearId, semester])
+  @@index([programId, academicYearId, semester])
+  @@index([userId])
+}
+
+model ExamSchedule {
+  id           String   @id @default(uuid())
+  enrollmentId String
+  examType     ExamType
+  examDate     DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  enrollment CourseEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, examType])
+  @@index([enrollmentId, examDate])
+}
+
+model ActivityCourse {
+  id           String   @id @default(uuid())
+  enrollmentId String
+  courseId     String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  enrollment CourseEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  course     Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, courseId])
+  @@index([enrollmentId, isActive])
+}
+
+model AiConversation {
+  id        String   @id @default(uuid())
+  userId    Int
+  title     String   @default("New conversation")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AiMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model AiMessage {
+  id             String        @id @default(uuid())
+  conversationId String
+  role           AiMessageRole
+  content        String
+  createdAt      DateTime      @default(now())
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model MaterialProgress {
+  id            String    @id @default(uuid())
+  userId        Int
+  materialId    String
+  openCount     Int       @default(1)
+  firstOpenedAt DateTime  @default(now())
+  lastOpenedAt  DateTime  @default(now())
+  isCompleted   Boolean   @default(false)
+  completedAt   DateTime?
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  material Material @relation(fields: [materialId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, materialId])
+  @@index([userId])
+  @@index([materialId])
 }

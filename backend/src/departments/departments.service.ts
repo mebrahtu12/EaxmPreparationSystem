@@ -24,6 +24,7 @@ export class DepartmentsService {
       data: {
         name: dto.name,
         status: dto.status ?? 'ACTIVE',
+        stream: dto.stream ?? 'NATURAL',
         imageUrl,
       },
     });
@@ -91,8 +92,11 @@ export class DepartmentsService {
 
   async findAll() {
     const departments = await this.prisma.department.findMany({
+      where: {
+        status: 'ACTIVE',
+      },
       orderBy: {
-        createdAt: 'desc',
+        name: 'asc',
       },
       include: {
         _count: {

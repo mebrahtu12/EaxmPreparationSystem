@@ -108,6 +108,22 @@ export class ProgramsService {
       where: { id },
       include: {
         department: true,
+        courses: {
+          include: {
+            course: true,
+            academicYear: true,
+          },
+          orderBy: [
+            {
+              academicYear: {
+                order: 'asc',
+              },
+            },
+            {
+              semester: 'asc',
+            },
+          ],
+        },
       },
     });
 

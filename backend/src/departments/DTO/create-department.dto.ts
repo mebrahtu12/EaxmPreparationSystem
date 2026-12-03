@@ -8,4 +8,8 @@ export class CreateDepartmentDto {
   @IsOptional()
   @IsIn(['ACTIVE', 'INACTIVE'])
   status?: 'ACTIVE' | 'INACTIVE';
+
+  @IsOptional()
+  @IsIn(['NATURAL', 'SOCIAL'])
+  stream: 'NATURAL' | 'SOCIAL';
 }
